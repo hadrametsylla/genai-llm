@@ -1,0 +1,48 @@
+name: GPU smoke test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gpu-smoke-test:
+    runs-on: [self-hosted, linux, x64, linux-nvidia-gpu]
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+
+      - name: Verify NVIDIA driver
+        run: nvidia-smi
+
+      - name: Install locked project dependencies
+        run: uv sync --locked
+
+      - name: Replace CPU-only PyTorch with the CUDA-enabled build
+        run: uv pip install --python .venv/bin/python --index-url https://pypi.org/simple --reinstall "torch==2.15.0"
+
+      - name: Verify PyTorch can use the GPU
+        run: |
+          .venv/bin/python - <<'PY'
+          import torch
+
+          if not torch.cuda.is_available():
+              raise SystemExit("CUDA is unavailable; check the runner's NVIDIA driver and PyTorch installation.")
+
+          device = torch.cuda.get_device_name(0)
+          values = torch.ones(1024, device="cuda")
+          torch.cuda.synchronize()
+          print(f"PyTorch {torch.__version__}; CUDA {torch.version.cuda}; GPU: {device}")
+          print(f"GPU tensor sum: {values.sum().item()}")
+          PY
